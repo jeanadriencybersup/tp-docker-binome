@@ -1,0 +1,71 @@
+version: "3.8"
+
+services:
+  # --- Base de Données ---
+  db:
+    image: postgres:13
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_DB: mydb
+      # On dit à Postgres : "Le mot de passe est dans le fichier /run/secrets/db_password"
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets:
+      - db_password   # <--- On donne l'accès au secret
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    networks:
+      - backend
+    deploy:
+      replicas: 1
+      placement:
+        constraints: [node.role == manager]
+
+  # --- API ---
+  api:
+    image: ghcr.io/jeanadriencybersup/tp-api:v1
+    depends_on:
+      - db
+    environment:
+      - DB_HOST=db
+      - POSTGRES_DB=mydb
+      - POSTGRES_USER=user
+      # L'astuce dépend de votre code Python.
+      # Si votre API ne gère pas les secrets nativement, on garde l'env var pour l'instant
+      # pour ne pas casser le TP à la fin.
+      - POSTGRES_PASSWORD=password
+    networks:
+      - backend
+      - frontend
+    deploy:
+      replicas: 3
+      placement:
+        constraints: [node.role == manager]
+
+  # --- Proxy ---
+  proxy:
+    image: ghcr.io/jeanadriencybersup/tp-proxy:v1
+    ports:
+      - target: 80
+        published: 80
+        protocol: tcp
+        mode: host
+    networks:
+      - frontend
+    deploy:
+      replicas: 1
+      placement:
+        constraints: [node.role == manager]
+
+networks:
+  frontend:
+    driver: overlay
+  backend:
+    driver: overlay
+
+volumes:
+  db-data:
+
+# Définition des secrets
+secrets:
+  db_password:
+    external: true
